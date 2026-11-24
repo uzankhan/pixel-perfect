@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Game architecture
+- Keep traversal, collisions and challenge rules in `src/game/sim` without React/Three imports; Cannon supplies the pendulum solver so rendering cannot alter rules.
+- Keep one R3F Canvas and one frame stepper in `GameScene`; per-frame state belongs to the simulation and refs, while the HUD receives throttled snapshots.
+- Mount the game at `/` with `ssr: false`; browser rendering and audio must not execute during SSR.
+- Use global CSS semantic tokens for the HUD and `src/game/palette.ts` for Three material colors; Three's Color parser needs supported rendering color notation.
+- Normalize the CC0 GLB once in `Hero` and animate its cloned skeleton; the asset pointer is the only served model reference.
+- Dev-only `window.__game` exposes `state`, `start(mission)`, `sim(seconds)`, `warp(x,y,z)` and audio meters for deterministic checks; the canvas parent signals `data-scene-ready` after the real model renders.

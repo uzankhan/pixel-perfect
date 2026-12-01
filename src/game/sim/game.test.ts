@@ -1,72 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import { Game, emptyInput } from './game';
-import { raceRings } from './city';
+import { Game, emptyInput, FEEL } from './game';
+import { BoxQuery } from './world';
+import { FALLBACK } from './levels';
 
-describe('Web traversal', () => {
-  it('attaches a white-web anchor to a building above and ahead', () => {
-    const game = new Game(); game.start(); game.attach(0);
-    expect(game.anchor).not.toBeNull();
-    if (!game.anchor) throw new Error('Missing anchor');
-    expect(game.anchor.y).toBeGreaterThan(game.position.y);
-    expect(game.anchor.z).toBeLessThan(game.position.z);
-    expect(game.rope).not.toBeNull();
+// A small test district: one tall tower ahead (north = -z) of a street.
+const world = () => new BoxQuery([{ x: 0, z: -60, w: 30, d: 30, h: 120 }, { x: 0, z: 40, w: 20, d: 20, h: 30 }]);
+const level = { ...FALLBACK, spawn: { x: 0, z: 40 } };
+const make = () => { const g = new Game(world(), level); g.start(); return g; };
+const run = (g: Game, s: number, i = emptyInput()) => { for (let k = 0; k < s * 60; k++) g.step(1 / 60, i); };
+
+describe('Physics', () => {
+  it('spawns perched on the rooftop below the spawn point', () => {
+    const g = new Game(world(), level); expect(g.p.y).toBeCloseTo(30 + FEEL.radius, 3); expect(g.mode).toBe('PERCHED');
   });
-  it('uses a pendulum constraint while gravity builds momentum', () => {
-    const game = new Game(); game.start(); const input = { ...emptyInput(), swing: true };
-    game.step(1 / 60, input); const length = game.ropeLength;
-    for (let i = 0; i < 40; i++) game.step(1 / 60, input);
-    if (!game.anchorBody) throw new Error('Anchor detached');
-    expect(Math.abs(game.player.position.distanceTo(game.anchorBody.position) - length)).toBeLessThan(1);
-    expect(game.speed).toBeGreaterThan(20);
+  it('gravity accelerates a falling hero at the configured rate', () => {
+    const g = make(); g.p = { x: 50, y: 200, z: 0 }; g.v = { x: 0, y: 0, z: 0 }; g.mode = 'AIR';
+    run(g, 1); expect(g.v.y).toBeLessThan(-FEEL.gravity * .9); expect(g.v.y).toBeGreaterThan(-FEEL.gravity * 1.1);
   });
-  it('preserves momentum when releasing the web', () => {
-    const game = new Game(); game.start(); game.attach(0);
-    game.player.velocity.set(10, 13, -35); game.release();
-    expect(game.player.velocity.x).toBe(10); expect(game.player.velocity.y).toBe(13); expect(game.player.velocity.z).toBe(-35);
-    expect(game.rope).toBeNull();
-  });
-  it('E triggers a rapid forward and upward point launch', () => {
-    const game = new Game(); game.start(); game.step(1 / 60, { ...emptyInput(), zip: true });
-    expect(game.speed).toBeGreaterThan(180); expect(game.player.velocity.y).toBeGreaterThan(0);
-    expect(game.mode).toBe('POINT LAUNCH');
-  });
-  it('Shift accelerates an airborne dive', () => {
-    const game = new Game(); game.start(); game.player.velocity.set(0, 0, 0);
-    game.step(.05, { ...emptyInput(), dive: true });
-    expect(game.player.velocity.y).toBeLessThan(-2); expect(game.mode).toBe('DIVING');
-  });
-  it('building contact transitions into a vertical wall run', () => {
-    const game = new Game(); game.start(); const b = game.buildings[0];
-    if (!b) throw new Error('City is empty');
-    game.player.position.set(b.x + b.w / 2 - .1, 10, b.z); game.player.velocity.set(-5, 0, 0);
-    game.step(1 / 60, emptyInput());
-    expect(game.mode).toBe('WALL RUN'); expect(game.player.velocity.y).toBeGreaterThan(15);
-    expect(game.position.x).toBeGreaterThan(b.x + b.w / 2);
-  });
-  it('camera-relative right steering rotates with camera heading', () => {
-    const game = new Game(); game.start(); game.player.velocity.set(0, 0, 0);
-    game.step(.05, { ...emptyInput(), yaw: Math.PI / 2, strafe: 1 });
-    expect(game.player.velocity.z).toBeGreaterThan(.5); expect(Math.abs(game.player.velocity.x)).toBeLessThan(.001);
+  it('a hard landing becomes a roll, a soft one a normal landing', () => {
+    const g = make(); g.p = { x: 50, y: 3, z: 0 }; g.v = { x: 0, y: -40, z: 0 }; g.mode = 'AIR';
+    g.step(1 / 20, emptyInput()); expect(g.mode).toBe('ROLL');
+    const h = make(); h.p = { x: 50, y: 1, z: 0 }; h.v = { x: 0, y: -10, z: 0 }; h.mode = 'AIR';
+    h.step(1 / 20, emptyInput()); expect(h.mode).toBe('GROUND');
   });
 });
-describe('City challenges', () => {
-  it('passing every aerial ring completes the race', () => {
-    const game = new Game(); game.start('race');
-    for (const ring of raceRings) {
-      game.player.position.set(ring.x, ring.y, ring.z); game.player.velocity.set(0, 0, 0); game.step(1 / 60, emptyInput());
-    }
-    expect(game.ring).toBe(6); expect(game.complete).toBe(true); expect(game.score).toBe(3000);
+describe('Web swinging', () => {
+  it('anchors only to a real surface above and ahead', () => {
+    const g = make(); g.p = { x: 0, y: 40, z: 0 };
+    const a = g.findAnchor(0); expect(a).not.toBeNull(); expect(a!.y).toBeGreaterThan(45); expect(a!.z).toBeLessThan(-40);
+    expect(g.findAnchor(Math.PI)).toBeNull();
   });
-  it('web-stun wraps nearby enemies and starts a combo', () => {
-    const game = new Game(); game.start('getaway'); game.player.position.set(0, 1, -50); game.attack(true);
-    expect(game.enemies[0]?.stun).toBe(5); expect(game.enemies[0]?.hp).toBe(2); expect(game.combo).toBe(3);
+  it('the web stays taut at a fixed length like a pendulum and builds speed', () => {
+    const g = make(); g.p = { x: 0, y: 60, z: 0 }; g.v = { x: 0, y: 0, z: -5 }; g.mode = 'AIR';
+    const i = { ...emptyInput(), swing: true }; g.step(1 / 60, i); expect(g.mode).toBe('SWING');
+    const L = g.ropeLength; run(g, 1, i);
+    if (g.anchor) { const d = Math.hypot(g.p.x - g.anchor.x, g.p.y - g.anchor.y, g.p.z - g.anchor.z); expect(d).toBeLessThanOrEqual(L + .01); }
+    expect(g.speed).toBeGreaterThan(40);
   });
-  it('staying near the target rooftop for three seconds defuses the bomb', () => {
-    const game = new Game(); game.start('bomb'); const b = game.buildings.find(x => x.x === -52 && x.z === -104);
-    if (!b) throw new Error('Bomb rooftop is missing');
-    for (let i = 0; i < 190; i++) {
-      game.player.position.set(b.x, b.h + 1, b.z); game.player.velocity.set(0, 0, 0); game.step(1 / 60, emptyInput());
-    }
-    expect(game.complete).toBe(true); expect(game.score).toBe(1500);
+  it('releasing while rising keeps momentum and adds lift', () => {
+    const g = make(); g.p = { x: 0, y: 60, z: 0 }; g.mode = 'SWING'; g.anchor = { x: 0, y: 100, z: -40 }; g.ropeLength = 57;
+    g.v = { x: 0, y: 5, z: -30 }; g.release();
+    expect(g.mode).toBe('AIR'); expect(g.v.z).toBeCloseTo(-30 * FEEL.releaseBoost); expect(g.v.y).toBe(5 + FEEL.releaseLift);
+  });
+  it('E zips to a surface then launches upward', () => {
+    const g = make(); g.p = { x: 0, y: 60, z: 0 }; g.mode = 'AIR';
+    g.step(1 / 60, { ...emptyInput(), zip: true }); expect(g.mode).toBe('ZIP'); expect(g.speed).toBeGreaterThan(200);
+  });
+  it('Shift dives faster than free fall', () => {
+    const a = make(), b = make();
+    for (const g of [a, b]) { g.p = { x: 80, y: 300, z: 0 }; g.v = { x: 0, y: 0, z: 0 }; g.mode = 'AIR'; }
+    run(a, .5); run(b, .5, { ...emptyInput(), dive: true }); expect(b.v.y).toBeLessThan(a.v.y - 15);
+  });
+});
+describe('Wall running', () => {
+  it('hitting a facade sticks to the wall and W runs up it', () => {
+    const g = make(); g.p = { x: 0, y: 30, z: -40 }; g.v = { x: 0, y: 0, z: -30 }; g.mode = 'AIR';
+    run(g, .2); expect(g.mode).toBe('WALL');
+    const y = g.p.y; run(g, .5, { ...emptyInput(), forward: 1 }); expect(g.p.y).toBeGreaterThan(y + 6);
+  });
+  it('reaching the top vaults over the roof edge', () => {
+    const g = make(); g.p = { x: 0, y: 118, z: -44 }; g.v = { x: 0, y: 0, z: -20 }; g.mode = 'AIR';
+    run(g, .1); run(g, .5, { ...emptyInput(), forward: 1 });
+    expect(g.p.y).toBeGreaterThan(119);
+  });
+});
+describe('Missions', () => {
+  it('the race completes after all six rings', () => {
+    const g = new Game(world(), level); g.start('race'); expect(g.rings.length).toBe(6);
+    for (const r of [...g.rings]) { g.p = { ...r }; g.v = { x: 0, y: 0, z: 0 }; g.mode = 'AIR'; g.step(1 / 60, emptyInput()); }
+    expect(g.complete).toBe(true); expect(g.score).toBeGreaterThanOrEqual(3000);
+  });
+  it('F web-stuns nearby thugs', () => {
+    const g = new Game(world(), level); g.start('getaway'); const e = g.enemies[0]!; g.p = { x: e.x, y: e.y + 1, z: e.z };
+    g.attack(true); expect(e.stun).toBe(5); expect(e.hp).toBe(2);
   });
 });

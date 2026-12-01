@@ -1,4 +1,4 @@
 # Web-swinging game
-- [ ] Build the city, character, physics and cinematic camera.
-- [ ] Add race, crime challenges, combat and audio controls.
-- [ ] Verify simulation, desktop/mobile rendering and the playable flow.
+- [x] Build the city, character, physics and cinematic camera.
+- [x] Add race, crime challenges, combat and audio controls.
+- [x] Verify simulation, desktop/mobile rendering and the playable flow.

@@ -44,7 +44,7 @@ export class Game {
     this.bomb = v3(this.level.bomb.x, this.ground(this.level.bomb.x, this.level.bomb.z), this.level.bomb.z);
     this.enemies = this.level.thugs.map(t => ({ x: t.x, y: this.ground(t.x, t.z, 60), z: t.z, hp: 3, stun: 0 }));
     // Dive off the perch to start.
-    this.v = v3(Math.sin(this.prev.yaw) * 8, 6, -Math.cos(this.prev.yaw) * 8); this.mode = 'AIR';
+    this.v = v3(Math.sin(this.prev.yaw) * 20, 13, -Math.cos(this.prev.yaw) * 20); this.mode = 'AIR';
   }
   emit(e: string) { this.events.push(e); }
 
@@ -79,12 +79,13 @@ export class Game {
   step(dtRaw: number, input: Input) {
     if (!this.running || this.paused) { this.prev = { ...input }; return; }
     const dt = Math.min(dtRaw, 0.05); this.elapsed += dt; this.cooldown -= dt;
-    const press = (k: 'swing' | 'zip' | 'trick') => input[k] && !this.prev[k];
+    const press = (k: 'swing' | 'zip' | 'trick' | 'dive') => input[k] && !this.prev[k];
     const fwd = v3(Math.sin(input.yaw), 0, -Math.cos(input.yaw));
     const right = v3(Math.cos(input.yaw), 0, Math.sin(input.yaw));
     const wish = v3(fwd.x * input.forward + right.x * input.strafe, 0, fwd.z * input.forward + right.z * input.strafe);
     const wl = Math.hypot(wish.x, wish.z); if (wl > 1) { wish.x /= wl; wish.z /= wl; }
     const p = this.p, v = this.v;
+    if (press('dive') && this.mode === 'GROUND') { this.mode = 'ROLL'; this.roll = .55; v.x = (wish.x || fwd.x) * FEEL.rollSpeed; v.z = (wish.z || fwd.z) * FEEL.rollSpeed; }
     this.trick = Math.max(0, this.trick - dt * 1.6);
     if (press('trick') && (this.mode === 'AIR' || this.mode === 'DIVE')) { this.trick = 1; this.combo++; this.score += 50; this.emit('trick'); }
 
@@ -111,7 +112,7 @@ export class Game {
       case 'GROUND': case 'ROLL': {
         const k = 1 - Math.exp(-(this.mode === 'ROLL' ? 2 : 10) * dt);
         const sp = this.mode === 'ROLL' ? FEEL.rollSpeed : FEEL.runSpeed;
-        v.x += (wish.x * sp - v.x) * k; v.z += (wish.z * sp - v.z) * k;
+        if (this.mode !== 'ROLL' || wl > 0) { v.x += (wish.x * sp - v.x) * k; v.z += (wish.z * sp - v.z) * k; }
         if (this.mode === 'ROLL') { this.roll -= dt; if (this.roll <= 0) this.mode = 'GROUND'; }
         const g = this.world.ray(v3(p.x, p.y + 1, p.z), v3(0, -1, 0), 2.6);
         if (g) { p.y = g.point.y + FEEL.radius; v.y = 0; } else { this.mode = 'AIR'; this.airTime = 0; }

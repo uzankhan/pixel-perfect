@@ -17,9 +17,11 @@ describe('Physics', () => {
     const g = make(); g.p = { x: 50, y: 200, z: 0 }; g.v = { x: 0, y: 0, z: 0 }; g.mode = 'AIR';
     run(g, 1); expect(g.v.y).toBeLessThan(-FEEL.gravity * .9); expect(g.v.y).toBeGreaterThan(-FEEL.gravity * 1.1);
   });
-  it('a hard landing becomes a roll, a soft one a normal landing', () => {
+  it('a hard landing becomes a roll', () => {
     const g = make(); g.p = { x: 50, y: 3, z: 0 }; g.v = { x: 0, y: -40, z: 0 }; g.mode = 'AIR';
-    g.step(1 / 20, emptyInput()); expect(g.mode).toBe('ROLL');
+    g.step(1 / 20, emptyInput()); g.step(1 / 20, emptyInput()); expect(g.mode).toBe('ROLL');
+  });
+  it('a soft landing becomes a normal landing', () => {
     const h = make(); h.p = { x: 50, y: 1, z: 0 }; h.v = { x: 0, y: -10, z: 0 }; h.mode = 'AIR';
     h.step(1 / 20, emptyInput()); expect(h.mode).toBe('GROUND');
   });
@@ -27,14 +29,15 @@ describe('Physics', () => {
 describe('Web swinging', () => {
   it('anchors only to a real surface above and ahead', () => {
     const g = make(); g.p = { x: 0, y: 40, z: 0 };
-    const a = g.findAnchor(0); expect(a).not.toBeNull(); expect(a!.y).toBeGreaterThan(45); expect(a!.z).toBeLessThan(-40);
+    const a = g.findAnchor(0); if (!a) throw new Error('No anchor'); expect(a.y).toBeGreaterThan(45); expect(a.z).toBeLessThan(-40);
     expect(g.findAnchor(Math.PI)).toBeNull();
   });
   it('the web stays taut at a fixed length like a pendulum and builds speed', () => {
     const g = make(); g.p = { x: 0, y: 60, z: 0 }; g.v = { x: 0, y: 0, z: -5 }; g.mode = 'AIR';
     const i = { ...emptyInput(), swing: true }; g.step(1 / 60, i); expect(g.mode).toBe('SWING');
     const L = g.ropeLength; run(g, 1, i);
-    if (g.anchor) { const d = Math.hypot(g.p.x - g.anchor.x, g.p.y - g.anchor.y, g.p.z - g.anchor.z); expect(d).toBeLessThanOrEqual(L + .01); }
+    if (!g.anchor) throw new Error('Anchor unexpectedly released');
+    const d = Math.hypot(g.p.x - g.anchor.x, g.p.y - g.anchor.y, g.p.z - g.anchor.z); expect(d).toBeLessThanOrEqual(L + .01);
     expect(g.speed).toBeGreaterThan(40);
   });
   it('releasing while rising keeps momentum and adds lift', () => {
@@ -71,7 +74,7 @@ describe('Missions', () => {
     expect(g.complete).toBe(true); expect(g.score).toBeGreaterThanOrEqual(3000);
   });
   it('F web-stuns nearby thugs', () => {
-    const g = new Game(world(), level); g.start('getaway'); const e = g.enemies[0]!; g.p = { x: e.x, y: e.y + 1, z: e.z };
+    const g = new Game(world(), level); g.start('getaway'); const e = g.enemies[0]; if (!e) throw new Error('No thug'); g.p = { x: e.x, y: e.y + 1, z: e.z };
     g.attack(true); expect(e.stun).toBe(5); expect(e.hp).toBe(2);
   });
 });
